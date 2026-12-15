@@ -49,7 +49,7 @@ class MOWatchdog {
   void sendAlert(const char* text);
   bool brokerConfigured(MOMQTT::BrokerId broker) const noexcept;
   bool brokerReady(MOMQTT::BrokerId broker) const noexcept;
-  bool brokerConnected(MOMQTT::BrokerId broker) const noexcept;
+  bool brokerHealthy(MOMQTT::BrokerId broker) const noexcept;
   static bool elapsed(uint32_t now, uint32_t at) noexcept;
   static const char* phaseName(Phase phase) noexcept;
   static const char* brokerName(MOMQTT::BrokerId broker) noexcept;

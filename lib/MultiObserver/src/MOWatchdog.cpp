@@ -168,7 +168,7 @@ void MOWatchdog::checkBroker(MOMQTT::BrokerId broker,
   }
   if (!brokerReady(broker)) return;
 
-  if (brokerConnected(broker)) {
+  if (brokerHealthy(broker)) {
     // Do not report ordinary MQTT reconnection as ESP reboot recovery.
     const bool recovered = (postRebootMask_ & bit) != 0;
     if (recovered) {
@@ -264,7 +264,7 @@ void MOWatchdog::checkReboot(uint32_t now) {
     const uint8_t bit = brokerBit(broker);
     if ((rebootBrokerMask_ & bit) != 0 &&
         (!brokerConfigured(broker) || !brokerReady(broker) ||
-         brokerConnected(broker))) {
+         brokerHealthy(broker))) {
       rebootBrokerMask_ &= static_cast<uint8_t>(~bit);
     }
   }
@@ -306,8 +306,18 @@ bool MOWatchdog::brokerReady(MOMQTT::BrokerId broker) const noexcept {
   return mqtt_.canAttempt(broker);
 }
 
-bool MOWatchdog::brokerConnected(MOMQTT::BrokerId broker) const noexcept {
-  return mqtt_.connected(broker);
+bool MOWatchdog::brokerHealthy(MOMQTT::BrokerId broker) const noexcept {
+  // A session can look Connected while nothing reaches the broker (dead TCP
+  // session, no PUBACK). Status is published every 5 minutes, so a healthy
+  // broker must have a publish confirmation no older than 11 minutes.
+  // Requiring an actual confirmation also keeps recovery attempts counting:
+  // a restarted client that connects but never confirms still escalates
+  // to an ESP reboot after three attempts.
+  const MOMQTT::BrokerStatus st = mqtt_.status(broker);
+  if (st.state != MOMQTT::State::Connected || st.lastPublishConfirmedMs == 0)
+    return false;
+  return static_cast<uint32_t>(millis() - st.lastPublishConfirmedMs) <=
+         11U * 60U * 1000U;
 }
 
 bool MOWatchdog::elapsed(uint32_t now, uint32_t at) noexcept {
@@ -352,10 +362,10 @@ void MOWatchdog::formatStatus(char* output, size_t outputSize) const noexcept {
                 prefs_.watchdogEnabled() ? "ON" : "OFF",
                 phaseName(phase_), wifi_.healthy() ? "UP" : "DOWN",
                 !brokerConfigured(MOMQTT::BrokerId::Mqtt1) ? "OFF" :
-                    (brokerConnected(MOMQTT::BrokerId::Mqtt1) ? "UP" : "DOWN"),
+                    (brokerHealthy(MOMQTT::BrokerId::Mqtt1) ? "UP" : "DOWN"),
                 !brokerConfigured(MOMQTT::BrokerId::Mqtt2) ? "OFF" :
-                    (brokerConnected(MOMQTT::BrokerId::Mqtt2) ? "UP" : "DOWN"),
+                    (brokerHealthy(MOMQTT::BrokerId::Mqtt2) ? "UP" : "DOWN"),
                 !brokerConfigured(MOMQTT::BrokerId::Mqtt3) ? "OFF" :
-                    (brokerConnected(MOMQTT::BrokerId::Mqtt3) ? "UP" : "DOWN"),
+                    (brokerHealthy(MOMQTT::BrokerId::Mqtt3) ? "UP" : "DOWN"),
                 rebootBrokerMask_ != 0 ? "PENDING" : "NO");
 }
